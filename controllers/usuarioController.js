@@ -1,6 +1,9 @@
 // controllers/usuarioController.js
 const pool = require('../config/db');
-const bcrypt = require('bcrypt');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+
+const ROLES_VALIDOS = ['admin', 'operario'];
 
 // GET /api/usuarios (sin devolver la contraseña)
 exports.getUsuarios = async (req, res) => {
@@ -28,13 +31,19 @@ exports.getUsuarioById = async (req, res) => {
   }
 };
 
-// POST /api/usuarios (registro, con contraseña encriptada)
+// POST /api/usuarios (registro, con contraseña encriptada) - solo admin
 exports.createUsuario = async (req, res) => {
   try {
     const { nombre, usuario, contrasena, rol } = req.body;
 
     if (!nombre || !usuario || !contrasena || !rol) {
       return res.status(400).json({ mensaje: 'Nombre, usuario, contraseña y rol son obligatorios' });
+    }
+    if (!ROLES_VALIDOS.includes(rol)) {
+      return res.status(400).json({ mensaje: 'Rol no válido', rolesPermitidos: ROLES_VALIDOS });
+    }
+    if (contrasena.length < 8) {
+      return res.status(400).json({ mensaje: 'La contraseña debe tener al menos 8 caracteres' });
     }
 
     const existe = await pool.query('SELECT idusuario FROM usuario WHERE usuario = $1', [usuario]);
@@ -55,10 +64,17 @@ exports.createUsuario = async (req, res) => {
   }
 };
 
-// PUT /api/usuarios/:id
+// PUT /api/usuarios/:id - solo admin (no cambia la contraseña)
 exports.updateUsuario = async (req, res) => {
   try {
     const { nombre, usuario, rol } = req.body;
+
+    if (!nombre || !usuario || !rol) {
+      return res.status(400).json({ mensaje: 'Nombre, usuario y rol son obligatorios' });
+    }
+    if (!ROLES_VALIDOS.includes(rol)) {
+      return res.status(400).json({ mensaje: 'Rol no válido', rolesPermitidos: ROLES_VALIDOS });
+    }
 
     const resultado = await pool.query(
       'UPDATE usuario SET nombre = $1, usuario = $2, rol = $3 WHERE idusuario = $4 RETURNING idusuario, nombre, usuario, rol',
@@ -71,13 +87,20 @@ exports.updateUsuario = async (req, res) => {
 
     res.json({ mensaje: 'Usuario actualizado', usuario: resultado.rows[0] });
   } catch (error) {
+    if (error.code === '23505') {
+      return res.status(409).json({ mensaje: 'Ya existe ese nombre de usuario' });
+    }
     res.status(500).json({ mensaje: 'Error al actualizar el usuario', error: error.message });
   }
 };
 
-// DELETE /api/usuarios/:id
+// DELETE /api/usuarios/:id - solo admin
 exports.deleteUsuario = async (req, res) => {
   try {
+    if (Number(req.params.id) === req.usuario.idusuario) {
+      return res.status(400).json({ mensaje: 'No puedes eliminar tu propio usuario' });
+    }
+
     const resultado = await pool.query('DELETE FROM usuario WHERE idusuario = $1 RETURNING *', [req.params.id]);
 
     if (resultado.rows.length === 0) {
@@ -86,11 +109,15 @@ exports.deleteUsuario = async (req, res) => {
 
     res.json({ mensaje: 'Usuario eliminado' });
   } catch (error) {
+    // 23503: el usuario ya tiene pedidos o historial asociados
+    if (error.code === '23503') {
+      return res.status(409).json({ mensaje: 'No se puede eliminar: el usuario tiene registros asociados' });
+    }
     res.status(500).json({ mensaje: 'Error al eliminar el usuario', error: error.message });
   }
 };
 
-// POST /api/usuarios/login
+// POST /api/usuarios/login - devuelve un token JWT
 exports.login = async (req, res) => {
   try {
     const { usuario, contrasena } = req.body;
@@ -111,8 +138,19 @@ exports.login = async (req, res) => {
       return res.status(401).json({ mensaje: 'Credenciales incorrectas' });
     }
 
+    const token = jwt.sign(
+      {
+        idusuario: usuarioEncontrado.idusuario,
+        usuario: usuarioEncontrado.usuario,
+        rol: usuarioEncontrado.rol
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: process.env.JWT_EXPIRES || '8h' }
+    );
+
     res.json({
       mensaje: 'Login exitoso',
+      token,
       usuario: {
         idusuario: usuarioEncontrado.idusuario,
         nombre: usuarioEncontrado.nombre,

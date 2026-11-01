@@ -2,6 +2,9 @@
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
+
+const { verificarToken, soloRol } = require('./middleware/auth');
 
 const clienteRoutes = require('./routes/clienteRoutes');
 const usuarioRoutes = require('./routes/usuarioRoutes');
@@ -9,18 +12,37 @@ const productoServicioRoutes = require('./routes/productoServicioRoutes');
 const materialRoutes = require('./routes/materialRoutes');
 const pedidoRoutes = require('./routes/pedidoRoutes');
 
+// Sin clave secreta no se pueden firmar tokens: mejor no arrancar
+if (!process.env.JWT_SECRET) {
+  console.error('Falta JWT_SECRET en el archivo .env');
+  process.exit(1);
+}
+
 const app = express();
 
+app.use(helmet());
 app.use(cors());
 app.use(express.json());
 
-app.use('/api/clientes', clienteRoutes);
+// Rutas protegidas: requieren token (admin u operario)
+app.use('/api/clientes', verificarToken, clienteRoutes);
+app.use('/api/productos', verificarToken, productoServicioRoutes);
+app.use('/api/materiales', verificarToken, materialRoutes);
+app.use('/api/cotizaciones', verificarToken, require('./routes/cotizacionRoutes'));
+app.use('/api/materialusado', verificarToken, require('./routes/materialUsadoRoutes'));
+
+// Pedidos: con token; eliminar un pedido es solo para admin
+app.use(
+  '/api/pedidos',
+  verificarToken,
+  (req, res, next) => (req.method === 'DELETE' ? soloRol('admin')(req, res, next) : next()),
+  pedidoRoutes
+);
+
+// Usuarios: el login es libre y lo demás es solo admin (se controla dentro de usuarioRoutes)
 app.use('/api/usuarios', usuarioRoutes);
-app.use('/api/productos', productoServicioRoutes);
-app.use('/api/materiales', materialRoutes);
-app.use('/api/pedidos', pedidoRoutes);
-app.use('/api/cotizaciones', require('./routes/cotizacionRoutes'));
-app.use('/api/materialusado', require('./routes/materialUsadoRoutes'));
+
+// Seguimiento del cliente: público, sin token
 app.use('/api/publico', require('./routes/publicoRoutes'));
 
 app.get('/', (req, res) => {
