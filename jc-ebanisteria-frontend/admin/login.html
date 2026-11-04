@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Ingresar | JC Ebanistería y Metal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Instrument+Serif:ital@1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/estilos.css">
+</head>
+<body>
+  <main class="login">
+    <section class="login-tarjeta">
+      <div class="logo">
+        <div class="logo-circulo" aria-hidden="true">JC</div>
+        <div class="logo-texto">JC<br>Ebanistería y Metal</div>
+      </div>
+
+      <h1>Panel del taller</h1>
+      <p class="login-sub">Ingresa con tu usuario para ver y actualizar los pedidos.</p>
+
+      <form id="form-login" novalidate>
+        <div class="campo">
+          <label for="usuario">Usuario</label>
+          <input id="usuario" name="usuario" type="text" autocomplete="username" required>
+        </div>
+        <div class="campo">
+          <label for="contrasena">Contraseña</label>
+          <input id="contrasena" name="contrasena" type="password" autocomplete="current-password" required>
+        </div>
+        <p id="error" class="mensaje-error" role="alert"></p>
+        <button type="submit" class="boton">Ingresar</button>
+      </form>
+    </section>
+  </main>
+
+  <script src="../js/config.js"></script>
+  <script src="../js/api.js"></script>
+  <script>
+    const form = document.getElementById('form-login');
+    const error = document.getElementById('error');
+
+    // Si ya hay sesión iniciada, ir directo al panel
+    if (sessionStorage.getItem('token')) {
+      window.location.href = 'pedidos.html';
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      error.textContent = '';
+
+      const usuario = form.usuario.value.trim();
+      const contrasena = form.contrasena.value;
+      if (!usuario || !contrasena) {
+        error.textContent = 'Escribe tu usuario y tu contraseña';
+        return;
+      }
+
+      const boton = form.querySelector('button');
+      boton.disabled = true;
+
+      try {
+        const r = await api('/usuarios/login', {
+          method: 'POST',
+          body: JSON.stringify({ usuario, contrasena })
+        });
+
+        if (r.ok) {
+          sessionStorage.setItem('token', r.datos.token);
+          sessionStorage.setItem('usuario', JSON.stringify(r.datos.usuario));
+          window.location.href = 'pedidos.html';
+        } else if (r.status === 429) {
+          error.textContent = r.datos.mensaje;
+        } else {
+          error.textContent = 'Usuario o contraseña incorrectos';
+        }
+      } catch (err) {
+        error.textContent = 'No se pudo conectar con el servidor';
+      } finally {
+        boton.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

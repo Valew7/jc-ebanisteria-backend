@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Pedidos | JC Ebanistería y Metal</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Instrument+Serif:ital@1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/estilos.css">
+  <link rel="stylesheet" href="../css/panel.css">
+</head>
+<body>
+  <header class="barra">
+    <div class="logo">
+      <div class="logo-circulo" aria-hidden="true">JC</div>
+      <div class="logo-texto">JC<br>Ebanistería y Metal</div>
+    </div>
+    <div class="barra-usuario">
+      <span id="nombre-usuario"></span>
+      <button id="salir" class="boton-sec" type="button">Cerrar sesión</button>
+    </div>
+  </header>
+// Estados de los pedidos: cotizado, en proceso, terminado, entregado
+  <main class="contenido">
+    <div class="encabezado">
+      <h1>Pedidos del taller</h1>
+      <div class="filtro">
+        <label for="filtro">Filtrar por estado</label>
+        <select id="filtro">
+          <option value="">Todos</option>
+          <option value="cotizado">Cotizado</option>
+          <option value="en proceso">En proceso</option>
+          <option value="terminado">Terminado</option>
+          <option value="entregado">Entregado</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="tabla-caja">
+      <table>
+        <thead>
+          <tr><th>N.º</th><th>Cliente</th><th>Estado</th><th>Fecha</th><th>Acciones</th></tr>
+        </thead>
+        <tbody id="lista"></tbody>
+      </table>
+      <p id="vacio" class="vacio" hidden>No hay pedidos para mostrar.</p>
+    </div>
+  </main>
+
+  <div id="velo" class="velo" hidden></div>
+  <aside id="panel" class="panel" hidden aria-label="Detalle del pedido">
+    <button id="cerrar" class="cerrar" type="button" aria-label="Cerrar">&times;</button>
+    <h2 id="panel-titulo"></h2>
+    <div id="panel-cliente"></div>
+
+    <h3>Productos</h3>
+    <ul id="panel-productos"></ul>
+
+    <label for="nuevo-estado">Cambiar estado</label>
+    <select id="nuevo-estado">
+      <option value="cotizado">Cotizado</option>
+      <option value="en proceso">En proceso</option>
+      <option value="terminado">Terminado</option>
+      <option value="entregado">Entregado</option>
+    </select>
+
+    <label for="nota">Nota para el cliente</label>
+    <textarea id="nota" maxlength="200" placeholder="Ej: Ya está lijado, falta barniz"></textarea>
+    <p class="aviso">El cliente verá esta nota.</p>
+
+    <div class="panel-acciones">
+      <button id="guardar" class="boton" type="button">Guardar</button>
+      <button id="copiar" class="boton-sec" type="button">Copiar enlace de seguimiento</button>
+    </div>
+    <p id="mensaje-panel" class="mensaje-panel" role="status"></p>
+  </aside>
+
+  <script src="../js/config.js"></script>
+  <script src="../js/api.js"></script>
+  <script>
+    // ---- Sesión ----
+    if (!sessionStorage.getItem('token')) window.location.href = 'login.html';
+    const sesion = JSON.parse(sessionStorage.getItem('usuario') || '{}');
+    document.getElementById('nombre-usuario').textContent = (sesion.nombre || '') + ' · ' + (sesion.rol || '');
+    document.getElementById('salir').addEventListener('click', () => {
+      sessionStorage.clear();
+      window.location.href = 'login.html';
+    });
+
+    // ---- Datos ----
+    let pedidos = [];
+    let clientes = {};
+    let actual = null; // pedido abierto en el panel
+    
+//constante para formatear la fecha de los pedidos
+    const $ = (id) => document.getElementById(id);
+    const claseEstado = (e) => e.replace(' ', '-');
+    const nombreCliente = (id) => clientes[id] || 'Cliente #' + id;
+    const fecha = (f) => new Date(f).toLocaleDateString('es-CO');
+
+    function celda(fila, contenido) {
+      const td = document.createElement('td');
+      if (contenido instanceof Node) td.appendChild(contenido);
+      else td.textContent = contenido;
+      fila.appendChild(td);
+    }
+
+    function etiqueta(estado) {
+      const s = document.createElement('span');
+      s.className = 'etiqueta ' + claseEstado(estado);
+      s.textContent = estado;
+      return s;
+    }
+
+    function pintarTabla() {
+      const filtro = $('filtro').value;
+      const lista = pedidos.filter((p) => !filtro || p.estado === filtro);
+      const cuerpo = $('lista');
+      cuerpo.replaceChildren();
+
+      lista.forEach((p) => {
+        const fila = document.createElement('tr');
+        celda(fila, String(p.idpedido));
+        celda(fila, nombreCliente(p.idcliente));
+        celda(fila, etiqueta(p.estado));
+        celda(fila, fecha(p.fechapedido));
+        const boton = document.createElement('button');
+        boton.type = 'button';
+        boton.className = 'boton-sec';
+        boton.textContent = 'Ver / editar';
+        boton.addEventListener('click', () => abrirPanel(p.idpedido));
+        celda(fila, boton);
+        cuerpo.appendChild(fila);
+      });
+      $('vacio').hidden = lista.length > 0;
+    }
+
+    async function cargar() {
+      const [p, c] = await Promise.all([api('/pedidos'), api('/clientes')]);
+      if (!p) return; // el token venció y api() ya redirigió al login
+      pedidos = p.ok ? p.datos : [];
+      if (c && c.ok) c.datos.forEach((x) => { clientes[x.idcliente] = x.nombre; });
+      pintarTabla();
+    }
+
+    // ---- Panel lateral ----
+    function mensaje(texto, tipo) {
+      const m = $('mensaje-panel');
+      m.textContent = texto;
+      m.className = 'mensaje-panel ' + (tipo || '');
+    }
+
+    async function abrirPanel(id) {
+      mensaje('');
+      const r = await api('/pedidos/' + id);
+      if (!r || !r.ok) return;
+      actual = r.datos;
+
+      $('panel-titulo').textContent = 'Pedido N.º ' + actual.idpedido;
+      $('panel-cliente').textContent = nombreCliente(actual.idcliente);
+      $('nuevo-estado').value = actual.estado;
+      $('nota').value = '';
+
+      const ul = $('panel-productos');
+      ul.replaceChildren();
+      actual.detalles.forEach((d) => {
+        const li = document.createElement('li');
+        li.textContent = d.nombre + ' × ' + d.cantidad;
+        ul.appendChild(li);
+      });
+
+      $('velo').hidden = false;
+      $('panel').hidden = false;
+    }
+
+    function cerrarPanel() {
+      $('velo').hidden = true;
+      $('panel').hidden = true;
+      actual = null;
+    }
+    $('cerrar').addEventListener('click', cerrarPanel);
+    $('velo').addEventListener('click', cerrarPanel);
+    $('filtro').addEventListener('change', pintarTabla);
+
+    $('guardar').addEventListener('click', async () => {
+      if (!actual) return;
+      const boton = $('guardar');
+      boton.disabled = true;
+      try {
+        const r = await api('/pedidos/' + actual.idpedido + '/estado', {
+          method: 'PUT',
+          body: JSON.stringify({
+            estado: $('nuevo-estado').value,
+            nota: $('nota').value.trim(),
+            idusuario: sesion.idusuario
+          })
+        });
+        if (r && r.ok) {
+          const p = pedidos.find((x) => x.idpedido === actual.idpedido);
+          if (p) p.estado = r.datos.pedido.estado;
+          pintarTabla();
+          $('nota').value = '';
+          mensaje('Estado actualizado y guardado en el historial.', 'ok');
+        } else if (r) {
+          mensaje(r.datos.mensaje || 'No se pudo guardar', 'mal');
+        }
+      } catch (e) {
+        mensaje('No se pudo conectar con el servidor', 'mal');
+      } finally {
+        boton.disabled = false;
+      }
+    });
+
+    $('copiar').addEventListener('click', async () => {
+      if (!actual) return;
+      const enlace = new URL('../seguimiento.html?c=' + actual.codigoseguimiento, window.location.href).href;
+      try {
+        await navigator.clipboard.writeText(enlace);
+        mensaje('Enlace copiado: ' + enlace, 'ok');
+      } catch (e) {
+        mensaje('No se pudo copiar. Enlace: ' + enlace, 'mal');
+      }
+    });
+
+    cargar();
+  </script>
+</body>
+</html>

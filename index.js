@@ -21,7 +21,8 @@ if (!process.env.JWT_SECRET) {
 const app = express();
 
 app.use(helmet());
-app.use(cors());
+const origenes = (process.env.CORS_ORIGIN || 'http://localhost:5500,http://127.0.0.1:5500').split(',');
+app.use(cors({ origin: origenes }));
 app.use(express.json());
 
 // Rutas protegidas: requieren token (admin u operario)

@@ -1,0 +1,85 @@
+/* css/panel.css - panel de administración (se carga después de estilos.css) */
+[hidden] { display: none !important; }
+
+.barra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: var(--cafe);
+  color: var(--blanco);
+  padding: 14px 24px;
+}
+.barra .logo { margin: 0; }
+.barra .logo-circulo { background: var(--naranja); }
+.barra-usuario { display: flex; align-items: center; gap: 16px; font-size: 14px; }
+
+.boton-sec {
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  padding: 8px 18px;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.contenido { max-width: 1100px; margin: 0 auto; padding: 32px 24px; }
+.encabezado {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.encabezado h1 { margin: 0; font-size: 32px; font-weight: 300; }
+.filtro { font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
+.filtro select, .panel select, .panel textarea {
+  padding: 10px 12px;
+  border: 1px solid var(--borde);
+  border-radius: 8px;
+  font: inherit;
+  background: var(--blanco);
+}
+
+.tabla-caja { background: var(--blanco); border-radius: var(--radio); overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 14px 16px; border-bottom: 1px solid var(--borde); }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #6b5d52; font-weight: 500; }
+tr:last-child td { border-bottom: 0; }
+
+.etiqueta { display: inline-block; padding: 4px 12px; border-radius: 999px; font-size: 12px; font-weight: 500; }
+.etiqueta.cotizado { background: #e8dcc9; color: #5c4a2e; }
+.etiqueta.en-proceso { background: #f3d9c4; color: #8a3c10; }
+.etiqueta.terminado { background: #d6e6d0; color: #2f5a27; }
+.etiqueta.entregado { background: var(--cafe); color: var(--blanco); }
+
+.vacio { text-align: center; color: #6b5d52; padding: 32px 0; }
+
+/* Panel lateral */
+.velo { position: fixed; inset: 0; background: rgba(30, 22, 18, .45); }
+.panel {
+  position: fixed;
+  top: 0; right: 0; bottom: 0;
+  width: 100%;
+  max-width: 420px;
+  background: var(--crema);
+  padding: 28px 24px;
+  overflow-y: auto;
+  z-index: 10;
+}
+.panel h2 { margin: 0 0 4px; font-size: 24px; font-weight: 300; }
+.panel h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: #6b5d52; margin: 24px 0 8px; }
+.panel ul { margin: 0; padding-left: 18px; }
+.panel label { display: block; font-size: 13px; margin: 16px 0 6px; }
+.panel select, .panel textarea { width: 100%; }
+.panel textarea { min-height: 90px; resize: vertical; }
+.aviso { font-size: 13px; color: var(--naranja); margin: 6px 0 0; }
+.panel-acciones { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
+.panel-acciones .boton-sec { color: var(--cafe); }
+.cerrar { float: right; border: 0; background: none; font-size: 28px; line-height: 1; cursor: pointer; color: var(--cafe); }
+.mensaje-panel { font-size: 14px; min-height: 20px; margin-top: 12px; }
+.mensaje-panel.ok { color: #2f5a27; }
+.mensaje-panel.mal { color: var(--error); }
