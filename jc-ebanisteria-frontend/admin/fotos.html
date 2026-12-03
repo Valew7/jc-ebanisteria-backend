@@ -26,6 +26,7 @@
     .foto-item img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
     .foto-item p { margin: 0; padding: 10px 12px; font-size: 13px; }
     .foto-item small { display: block; color: #6b5d52; }
+    .foto-item .boton-sec { margin: 0 12px 12px; padding: 6px 14px; font-size: 13px; color: var(--cafe); }
   </style>
 </head>
 <body>
@@ -83,6 +84,7 @@
 
     if (!sessionStorage.getItem('token')) window.location.href = 'login.html';
     const sesion = JSON.parse(sessionStorage.getItem('usuario') || '{}');
+    const esAdmin = sesion.rol === 'admin'; //nuevo agregado - admin
     const $ = (id) => document.getElementById(id);
     $('nombre-usuario').textContent = (sesion.nombre || '') + ' · ' + (sesion.rol || '');
     $('salir').addEventListener('click', () => {
@@ -139,9 +141,32 @@
         item.className = 'foto-item';
         item.appendChild(imagen);
         item.appendChild(texto);
+        if (esAdmin) {
+          const borrar = document.createElement('button');
+          borrar.type = 'button';
+          borrar.className = 'boton-sec';
+          borrar.textContent = 'Eliminar';
+          borrar.addEventListener('click', () => eliminarFoto(f));
+          item.appendChild(borrar);
+        }
         galeria.appendChild(item);
       });
       $('sin-fotos').hidden = lista.length > 0;
+    }
+        async function eliminarFoto(foto) {
+      if (!confirm('¿Eliminar esta foto? El cliente dejará de verla.')) return;
+      try {
+        const r = await api('/pedidos/' + $('pedido').value + '/fotos/' + foto.idfoto, { method: 'DELETE' });
+        if (!r) return;
+        if (r.ok) {
+          aviso('Foto eliminada.', 'ok');
+          await cargarFotos();
+        } else {
+          aviso(r.datos.mensaje || 'No se pudo eliminar la foto.', 'mal');
+        }
+      } catch (e) {
+        aviso('No se pudo conectar con el servidor.', 'mal');
+      }
     }
 
     async function inicio() {

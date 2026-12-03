@@ -11,7 +11,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Instrument+Serif:ital@1&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/estilos.css">
   <link rel="stylesheet" href="css/panel.css">
-  <style>
+  
+  <style> 
     .seguimiento { max-width: 640px; }
     .seguimiento h1 { font-size: 32px; font-weight: 300; margin: 0 0 24px; }
     .tarjeta { background: var(--blanco); border-radius: var(--radio); padding: 24px; margin-bottom: 16px; }
@@ -25,6 +26,11 @@
     .linea small { display: block; color: #6b5d52; }
     .linea p { margin: 4px 0 0; }
     .tarjeta ul { margin: 0; padding-left: 18px; }
+    .fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+    .fotos figure { margin: 0; }
+    .fotos img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; background: var(--borde); }
+    .fotos figcaption { margin-top: 6px; font-size: 13px; }
+    .fotos figcaption small { display: block; color: #6b5d52; }
   </style>
 </head>
 <body>
@@ -36,7 +42,7 @@
   </header>
 
   <main class="contenido seguimiento">
-    <h1>Seguimiento de tu pedido</span></h1>
+    <h1>Seguimiento de tu pedido</h1>
     <p id="mensaje" role="status">Cargando…</p>
 
     <section id="detalle" hidden>
@@ -49,6 +55,11 @@
         <h2>Productos</h2>
         <ul id="productos"></ul>
         <p id="fecha"></p>
+      </div>
+      <div class="tarjeta">
+        <h2>Fotos de avance</h2>
+        <div id="fotos" class="fotos"></div>
+        <p id="sin-fotos" hidden>Todavía no hay fotos de avance.</p>
       </div>
       <div class="tarjeta">
         <h2>Historial</h2>
@@ -67,6 +78,35 @@
       const e = document.createElement(tag);
       e.textContent = texto;
       return e;
+    }
+
+    function pintarFotos(fotos) {
+      const contenedor = document.getElementById('fotos');
+      // Solo se aceptan nombres con el formato que genera el servidor
+      const validas = fotos.filter((f) => /^[a-f0-9]{32}\.(jpg|png|webp)$/.test(f.archivo));
+
+      validas.slice().reverse().forEach((f) => { // la más reciente primero
+        const enlace = document.createElement('a');
+        enlace.href = API_URL + '/fotos/' + f.archivo;
+        enlace.target = '_blank';
+        enlace.rel = 'noopener';
+
+        const imagen = document.createElement('img');
+        imagen.src = enlace.href;
+        imagen.alt = f.descripcion || 'Foto de avance de tu pedido';
+        imagen.loading = 'lazy';
+        enlace.appendChild(imagen);
+
+        const pie = document.createElement('figcaption');
+        pie.textContent = f.descripcion || '';
+        pie.appendChild(item('small', new Date(f.fecha).toLocaleDateString('es-CO', { dateStyle: 'medium' })));
+
+        const figura = document.createElement('figure');
+        figura.appendChild(enlace);
+        figura.appendChild(pie);
+        contenedor.appendChild(figura);
+      });
+      document.getElementById('sin-fotos').hidden = validas.length > 0;
     }
 
     (async () => {
@@ -99,6 +139,8 @@
         });
         document.getElementById('fecha').textContent =
           'Pedido registrado el ' + new Date(d.fechapedido).toLocaleDateString('es-CO');
+
+        pintarFotos(d.fotos || []);
 
         d.historial.forEach((h) => {
           const li = document.createElement('li');

@@ -93,5 +93,25 @@ exports.listarFotos = async (req, res) => {
     res.status(500).json({ mensaje: 'Error al obtener las fotos' });
   }
 };
+// agregado nuevo endpoint para eliminar fotos de pedidos, con validación de idfoto y idpedido
+exports.eliminarFoto = async (req, res) => {
+  try {
+    if (!/^\d+$/.test(req.params.idfoto)) {
+      return res.status(400).json({ mensaje: 'Foto no válida' });
+    }
 
-exports.CARPETA_FOTOS = CARPETA_FOTOS; // exporto la carpeta para poder servir las fotos desde app.js
+    const resultado = await pool.query(
+      'DELETE FROM foto_pedido WHERE idfoto = $1 AND idpedido = $2 RETURNING archivo',
+      [req.params.idfoto, req.params.id]
+    );
+    if (resultado.rows.length === 0) {
+      return res.status(404).json({ mensaje: 'Foto no encontrada' });
+    }
+
+    fs.unlink(path.join(CARPETA_FOTOS, path.basename(resultado.rows[0].archivo)), () => {});
+    res.json({ mensaje: 'Foto eliminada' });
+  } catch (e) {
+    res.status(500).json({ mensaje: 'Error al eliminar la foto' });
+  }
+};
+exports.CARPETA_FOTOS = CARPETA_FOTOS; 
