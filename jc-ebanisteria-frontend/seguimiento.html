@@ -70,9 +70,12 @@
 
   <script src="js/config.js"></script>
   <script>
-    const ESTADOS = ['cotizado', 'en proceso', 'terminado', 'entregado'];
+    //actualizado para que se actualice sola cada 30 segundos y al volver a la pestaña
+        const ESTADOS = ['cotizado', 'en proceso', 'terminado', 'entregado'];
     const codigo = new URLSearchParams(location.search).get('c') || '';
     const mensaje = document.getElementById('mensaje');
+    const detalle = document.getElementById('detalle');
+    let cargado = false;
 
     function item(tag, texto) {
       const e = document.createElement(tag);
@@ -82,6 +85,7 @@
 
     function pintarFotos(fotos) {
       const contenedor = document.getElementById('fotos');
+      contenedor.replaceChildren();
       // Solo se aceptan nombres con el formato que genera el servidor
       const validas = fotos.filter((f) => /^[a-f0-9]{32}\.(jpg|png|webp)$/.test(f.archivo));
 
@@ -109,53 +113,69 @@
       document.getElementById('sin-fotos').hidden = validas.length > 0;
     }
 
-    (async () => {
-      if (!/^[a-f0-9]{32}$/.test(codigo)) {
-        mensaje.textContent = 'El enlace no es válido. Revisa que lo hayas copiado completo.';
-        return;
-      }
+    function pintar(d) {
+      const etiqueta = document.getElementById('etiqueta');
+      etiqueta.className = 'etiqueta ' + d.estado.replace(' ', '-');
+      etiqueta.textContent = d.estado;
+
+      const progreso = document.getElementById('progreso');
+      progreso.replaceChildren();
+      const actual = ESTADOS.indexOf(d.estado);
+      ESTADOS.forEach((e, i) => {
+        const li = item('li', e);
+        if (i <= actual) li.className = 'hecho';
+        progreso.appendChild(li);
+      });
+
+      const productos = document.getElementById('productos');
+      productos.replaceChildren();
+      d.productos.forEach((p) => productos.appendChild(item('li', p.nombre + ' × ' + p.cantidad)));
+      document.getElementById('fecha').textContent =
+        'Pedido registrado el ' + new Date(d.fechapedido).toLocaleDateString('es-CO');
+
+      pintarFotos(d.fotos || []);
+
+      const historial = document.getElementById('historial');
+      historial.replaceChildren();
+      d.historial.forEach((h) => {
+        const li = document.createElement('li');
+        li.appendChild(item('strong', h.estado));
+        li.appendChild(item('small', new Date(h.fecha).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' })));
+        if (h.nota) li.appendChild(item('p', h.nota));
+        historial.appendChild(li);
+      });
+    }
+
+    async function cargar() {
       try {
-        const r = await fetch(API_URL + '/publico/seguimiento/' + codigo);
+        const r = await fetch(API_URL + '/publico/seguimiento/' + codigo, { cache: 'no-store' });
         if (r.status === 404) {
+          mensaje.hidden = false;
           mensaje.textContent = 'No encontramos un pedido con este enlace.';
+          detalle.hidden = true;
           return;
         }
         if (!r.ok) throw new Error('error');
-        const d = await r.json();
-
-        const etiqueta = document.getElementById('etiqueta');
-        etiqueta.className = 'etiqueta ' + d.estado.replace(' ', '-');
-        etiqueta.textContent = d.estado;
-
-        const actual = ESTADOS.indexOf(d.estado);
-        ESTADOS.forEach((e, i) => {
-          const li = item('li', e);
-          if (i <= actual) li.className = 'hecho';
-          document.getElementById('progreso').appendChild(li);
-        });
-
-        d.productos.forEach((p) => {
-          document.getElementById('productos').appendChild(item('li', p.nombre + ' × ' + p.cantidad));
-        });
-        document.getElementById('fecha').textContent =
-          'Pedido registrado el ' + new Date(d.fechapedido).toLocaleDateString('es-CO');
-
-        pintarFotos(d.fotos || []);
-
-        d.historial.forEach((h) => {
-          const li = document.createElement('li');
-          li.appendChild(item('strong', h.estado));
-          li.appendChild(item('small', new Date(h.fecha).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' })));
-          if (h.nota) li.appendChild(item('p', h.nota));
-          document.getElementById('historial').appendChild(li);
-        });
-
+        pintar(await r.json());
+        cargado = true;
         mensaje.hidden = true;
-        document.getElementById('detalle').hidden = false;
+        detalle.hidden = false;
       } catch (e) {
-        mensaje.textContent = 'No pudimos cargar la información. Intenta de nuevo en unos minutos.';
+        if (!cargado) {
+          mensaje.hidden = false;
+          mensaje.textContent = 'No pudimos cargar la información. Intenta de nuevo en unos minutos.';
+        }
       }
-    })();
+    }
+
+    if (!/^[a-f0-9]{32}$/.test(codigo)) {
+      mensaje.textContent = 'El enlace no es válido. Revisa que lo hayas copiado completo.';
+    } else {
+      cargar();
+
+      setInterval(() => { if (!document.hidden) cargar(); }, 30000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) cargar(); });
+    }
   </script>
 </body>
 </html>
