@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Clientes | JC Ebanistería y Metal</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Instrument+Serif:ital@1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/estilos.css">
+  <link rel="stylesheet" href="../css/panel.css">
+  <style>
+    .acciones-enc { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
+    .filtro input, .panel input {
+      width: 100%; padding: 10px 12px; border: 1px solid var(--borde);
+      border-radius: 8px; font: inherit; background: var(--blanco);
+    }
+  </style>
+</head>
+<body>
+  <header class="barra">
+    <div class="logo">
+      <div class="logo-circulo" aria-hidden="true">JC</div>
+      <div class="logo-texto">JC<br>Ebanistería y Metal</div>
+    </div>
+    <div class="barra-usuario">
+      <a class="boton-sec" href="pedidos.html">Pedidos</a>
+      <a class="boton-sec" href="inventario.html">Inventario</a>
+      <span id="nombre-usuario"></span>
+      <button id="salir" class="boton-sec" type="button">Cerrar sesión</button>
+    </div>
+  </header>
+
+  <main class="contenido">
+    <div class="encabezado">
+      <h1>Clientes del taller</h1>
+      <div class="acciones-enc">
+        <div class="filtro">
+          <label for="buscar">Buscar cliente</label>
+          <input id="buscar" type="search" placeholder="Nombre o teléfono">
+        </div>
+        <button id="nuevo" class="boton" type="button">+ Agregar cliente</button>
+      </div>
+    </div>
+
+    <p id="aviso" class="mensaje-panel" role="status"></p>
+
+    <div class="tabla-caja">
+      <table>
+        <thead>
+          <tr><th>Cliente</th><th>Teléfono</th><th>Correo</th><th>Acciones</th></tr>
+        </thead>
+        <tbody id="lista"></tbody>
+      </table>
+      <p id="vacio" class="vacio" hidden>No hay clientes para mostrar.</p>
+    </div>
+  </main>
+
+  <div id="velo" class="velo" hidden></div>
+  <aside id="panel" class="panel" hidden aria-label="Cliente">
+    <button id="cerrar" class="cerrar" type="button" aria-label="Cerrar">&times;</button>
+    <h2 id="panel-titulo"></h2>
+
+    <label for="f-nombre">Nombre</label>
+    <input id="f-nombre" type="text" maxlength="100" autocomplete="off">
+
+    <label for="f-telefono">Teléfono (para WhatsApp)</label>
+    <input id="f-telefono" type="tel" maxlength="20" placeholder="Ej: 3001234567" autocomplete="off">
+
+    <label for="f-direccion">Dirección (opcional)</label>
+    <input id="f-direccion" type="text" maxlength="150" autocomplete="off">
+
+    <label for="f-correo">Correo (opcional)</label>
+    <input id="f-correo" type="email" maxlength="100" autocomplete="off">
+
+    <div class="panel-acciones">
+      <button id="guardar" class="boton" type="button">Guardar</button>
+    </div>
+    <p id="mensaje-panel" class="mensaje-panel" role="status"></p>
+  </aside>
+
+  <script src="../js/config.js"></script>
+  <script src="../js/api.js"></script>
+  <script>
+    // ---- Sesión ----
+    if (!sessionStorage.getItem('token')) window.location.href = 'login.html';
+    const sesion = JSON.parse(sessionStorage.getItem('usuario') || '{}');
+    const $ = (id) => document.getElementById(id);
+    $('nombre-usuario').textContent = (sesion.nombre || '') + ' · ' + (sesion.rol || '');
+    $('salir').addEventListener('click', () => {
+      sessionStorage.clear();
+      window.location.href = 'login.html';
+    });
+
+    // ---- Datos ----
+    let clientes = [];
+    let editandoId = null; // null = cliente nuevo
+
+    function aviso(texto, tipo) {
+      $('aviso').textContent = texto;
+      $('aviso').className = 'mensaje-panel ' + (tipo || '');
+    }
+    function mensajePanel(texto, tipo) {
+      $('mensaje-panel').textContent = texto;
+      $('mensaje-panel').className = 'mensaje-panel ' + (tipo || '');
+    }
+
+    function celda(fila, contenido) {
+      const td = document.createElement('td');
+      if (contenido instanceof Node) td.appendChild(contenido);
+      else td.textContent = contenido;
+      fila.appendChild(td);
+    }
+
+    function pintar() {
+      const texto = $('buscar').value.trim().toLowerCase();
+      const lista = clientes
+        .filter((c) => (String(c.nombre || '') + ' ' + String(c.telefono || '')).toLowerCase().includes(texto))
+        .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+
+      const cuerpo = $('lista');
+      cuerpo.replaceChildren();
+
+      lista.forEach((c) => {
+        const editar = document.createElement('button');
+        editar.type = 'button';
+        editar.className = 'boton-sec';
+        editar.textContent = 'Editar';
+        editar.addEventListener('click', () => abrirFormulario(c));
+
+        const fila = document.createElement('tr');
+        celda(fila, c.nombre);
+        celda(fila, c.telefono || '');
+        celda(fila, c.correo || '');
+        celda(fila, editar);
+        cuerpo.appendChild(fila);
+      });
+      $('vacio').hidden = lista.length > 0;
+    }
+
+    async function cargar() {
+      const r = await api('/clientes');
+      if (!r) return; // token vencido: api() ya llevó al login
+      clientes = r.ok ? r.datos : [];
+      pintar();
+    }
+
+    // ---- Panel de agregar / editar ----
+    function abrirFormulario(c) {
+      editandoId = c ? c.idcliente : null;
+      $('panel-titulo').textContent = c ? 'Editar cliente' : 'Nuevo cliente';
+      $('f-nombre').value = c ? c.nombre : '';
+      $('f-telefono').value = c ? (c.telefono || '') : '';
+      $('f-direccion').value = c ? (c.direccion || '') : '';
+      $('f-correo').value = c ? (c.correo || '') : '';
+      mensajePanel('');
+      $('velo').hidden = false;
+      $('panel').hidden = false;
+      $('f-nombre').focus();
+    }
+
+    function cerrarPanel() {
+      $('velo').hidden = true;
+      $('panel').hidden = true;
+    }
+
+    $('nuevo').addEventListener('click', () => abrirFormulario(null));
+    $('cerrar').addEventListener('click', cerrarPanel);
+    $('velo').addEventListener('click', cerrarPanel);
+    $('buscar').addEventListener('input', pintar);
+
+    $('guardar').addEventListener('click', async () => {
+      const nombre = $('f-nombre').value.trim();
+      const telefono = $('f-telefono').value.trim();
+      const direccion = $('f-direccion').value.trim();
+      const correo = $('f-correo').value.trim();
+
+      if (!nombre || !telefono) {
+        mensajePanel('El nombre y el teléfono son obligatorios.', 'mal');
+        return;
+      }
+      if (telefono.replace(/\D/g, '').length < 7) {
+        mensajePanel('Escribe un teléfono válido.', 'mal');
+        return;
+      }
+      if (correo && !/^\S+@\S+\.\S+$/.test(correo)) {
+        mensajePanel('El correo no parece válido.', 'mal');
+        return;
+      }
+
+      const eraEdicion = editandoId !== null;
+      const cuerpo = JSON.stringify({
+        nombre,
+        telefono,
+        direccion: direccion || null,
+        correo: correo || null
+      });
+      const ruta = eraEdicion ? '/clientes/' + editandoId : '/clientes';
+
+      $('guardar').disabled = true;
+      try {
+        const r = await api(ruta, { method: eraEdicion ? 'PUT' : 'POST', body: cuerpo });
+        if (r && r.ok) {
+          cerrarPanel();
+          await cargar();
+          aviso(eraEdicion ? 'Cliente actualizado.' : 'Cliente agregado.', 'ok');
+        } else if (r) {
+          mensajePanel(r.datos.mensaje || 'No se pudo guardar', 'mal');
+        }
+      } catch (e) {
+        mensajePanel('No se pudo conectar con el servidor', 'mal');
+      } finally {
+        $('guardar').disabled = false;
+      }
+    });
+
+    cargar();
+  </script>
+</body>
+</html>

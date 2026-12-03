@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Inventario | JC Ebanistería y Metal</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Instrument+Serif:ital@1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/estilos.css">
+  <link rel="stylesheet" href="../css/panel.css">
+  <style>
+    .acciones-enc { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
+    .filtro input, .panel input {
+      width: 100%; padding: 10px 12px; border: 1px solid var(--borde);
+      border-radius: 8px; font: inherit; background: var(--blanco);
+    }
+    .etiqueta.normal { background: #d6e6d0; color: #2f5a27; }
+    .etiqueta.bajo { background: #f6d5d5; color: #8a1f1f; }
+    .fila-botones { display: flex; gap: 8px; }
+  </style>
+</head>
+<body>
+  <header class="barra">
+    <div class="logo">
+      <div class="logo-circulo" aria-hidden="true">JC</div>
+      <div class="logo-texto">JC<br>Ebanistería y Metal</div>
+    </div>
+       <div class="barra-usuario">
+      <a class="boton-sec" href="pedidos.html">Pedidos</a>
+      <a class="boton-sec" href="clientes.html">Clientes</a>
+      <a class="boton-sec" href="material-usado.html">Material usado</a>
+      <span id="nombre-usuario"></span>
+      <button id="salir" class="boton-sec" type="button">Cerrar sesión</button>
+    </div>
+  </header>
+ 
+
+  <main class="contenido">
+    <div class="encabezado">
+      <h1>Inventario de materiales</h1>
+      <div class="acciones-enc">
+        <div class="filtro">
+          <label for="buscar">Buscar material</label>
+          <input id="buscar" type="search" placeholder="Ej: tablero RH">
+        </div>
+        <button id="nuevo" class="boton" type="button">+ Agregar material</button>
+      </div>
+    </div>
+
+    <p id="aviso" class="mensaje-panel" role="status"></p>
+
+    <div class="tabla-caja">
+      <table>
+        <thead>
+          <tr><th>Material</th><th>Disponible</th><th>Estado</th><th>Acciones</th></tr>
+        </thead>
+        <tbody id="lista"></tbody>
+      </table>
+      <p id="vacio" class="vacio" hidden>No hay materiales para mostrar.</p>
+    </div>
+  </main>
+
+  <div id="velo" class="velo" hidden></div>
+  <aside id="panel" class="panel" hidden aria-label="Material">
+    <button id="cerrar" class="cerrar" type="button" aria-label="Cerrar">&times;</button>
+    <h2 id="panel-titulo"></h2>
+
+    <label for="f-nombre">Nombre</label>
+    <input id="f-nombre" type="text" maxlength="50" autocomplete="off">
+
+    <label for="f-cantidad">Cantidad disponible</label>
+    <input id="f-cantidad" type="number" min="0" step="0.01">
+
+    <label for="f-unidad">Unidad de medida</label>
+    <input id="f-unidad" type="text" list="unidades" maxlength="20" placeholder="Ej: plancha, metro, kg" autocomplete="off">
+    <datalist id="unidades">
+      <option value="unidad"></option>
+      <option value="plancha"></option>
+      <option value="metro"></option>
+      <option value="kg"></option>
+      <option value="litro"></option>
+    </datalist>
+
+    <div class="panel-acciones">
+      <button id="guardar" class="boton" type="button">Guardar</button>
+    </div>
+    <p id="mensaje-panel" class="mensaje-panel" role="status"></p>
+  </aside>
+
+  <script src="../js/config.js"></script>
+  <script src="../js/api.js"></script>
+  <script>
+    // Por debajo de este número, el material se marca como "Bajo"
+    const STOCK_BAJO = 5;
+
+    // ---- Sesión ----
+    if (!sessionStorage.getItem('token')) window.location.href = 'login.html';
+    const sesion = JSON.parse(sessionStorage.getItem('usuario') || '{}');
+    const esAdmin = sesion.rol === 'admin';
+    const $ = (id) => document.getElementById(id);
+    $('nombre-usuario').textContent = (sesion.nombre || '') + ' · ' + (sesion.rol || '');
+    $('salir').addEventListener('click', () => {
+      sessionStorage.clear();
+      window.location.href = 'login.html';
+    });
+
+    // ---- Datos ----
+    let materiales = [];
+    let editandoId = null; // null = material nuevo
+
+    function aviso(texto, tipo) {
+      $('aviso').textContent = texto;
+      $('aviso').className = 'mensaje-panel ' + (tipo || '');
+    }
+    function mensajePanel(texto, tipo) {
+      $('mensaje-panel').textContent = texto;
+      $('mensaje-panel').className = 'mensaje-panel ' + (tipo || '');
+    }
+
+    function celda(fila, contenido) {
+      const td = document.createElement('td');
+      if (contenido instanceof Node) td.appendChild(contenido);
+      else td.textContent = contenido;
+      fila.appendChild(td);
+    }
+
+    function boton(texto, alHacerClic) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'boton-sec';
+      b.textContent = texto;
+      b.addEventListener('click', alHacerClic);
+      return b;
+    }
+
+    function pintar() {
+      const texto = $('buscar').value.trim().toLowerCase();
+      const lista = materiales
+        .filter((m) => String(m.nombre || '').toLowerCase().includes(texto))
+        .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+
+      const cuerpo = $('lista');
+      cuerpo.replaceChildren();
+
+      lista.forEach((m) => {
+        const cantidad = Number(m.cantidaddisponible);
+        const bajo = cantidad < STOCK_BAJO;
+
+        const etiqueta = document.createElement('span');
+        etiqueta.className = 'etiqueta ' + (bajo ? 'bajo' : 'normal');
+        etiqueta.textContent = bajo ? 'Bajo' : 'Normal';
+
+        const botones = document.createElement('div');
+        botones.className = 'fila-botones';
+        botones.appendChild(boton('Editar', () => abrirFormulario(m)));
+        if (esAdmin) botones.appendChild(boton('Eliminar', () => eliminar(m)));
+
+        const fila = document.createElement('tr');
+        celda(fila, m.nombre);
+        celda(fila, cantidad.toLocaleString('es-CO', { maximumFractionDigits: 2 }) + ' ' + (m.unidadmedida || ''));
+        celda(fila, etiqueta);
+        celda(fila, botones);
+        cuerpo.appendChild(fila);
+      });
+      $('vacio').hidden = lista.length > 0;
+    }
+
+    async function cargar() {
+      const r = await api('/materiales');
+      if (!r) return; // token vencido: api() ya llevó al login
+      materiales = r.ok ? r.datos : [];
+      pintar();
+    }
+
+    // ---- Panel de agregar / editar ----
+    function abrirFormulario(m) {
+      editandoId = m ? m.idmaterial : null;
+      $('panel-titulo').textContent = m ? 'Editar material' : 'Nuevo material';
+      $('f-nombre').value = m ? m.nombre : '';
+      $('f-cantidad').value = m ? Number(m.cantidaddisponible) : '';
+      $('f-unidad').value = m ? (m.unidadmedida || '') : '';
+      mensajePanel('');
+      $('velo').hidden = false;
+      $('panel').hidden = false;
+      $('f-nombre').focus();
+    }
+
+    function cerrarPanel() {
+      $('velo').hidden = true;
+      $('panel').hidden = true;
+    }
+
+    $('nuevo').addEventListener('click', () => abrirFormulario(null));
+    $('cerrar').addEventListener('click', cerrarPanel);
+    $('velo').addEventListener('click', cerrarPanel);
+    $('buscar').addEventListener('input', pintar);
+
+    $('guardar').addEventListener('click', async () => {
+      const nombre = $('f-nombre').value.trim();
+      const cantidadTexto = $('f-cantidad').value;
+      const unidad = $('f-unidad').value.trim();
+
+      if (!nombre || cantidadTexto === '' || !unidad) {
+        mensajePanel('Completa los tres campos.', 'mal');
+        return;
+      }
+      const cantidad = Number(cantidadTexto);
+      if (!(cantidad >= 0)) {
+        mensajePanel('La cantidad no puede ser negativa.', 'mal');
+        return;
+      }
+
+      const eraEdicion = editandoId !== null;
+      const cuerpo = JSON.stringify({ nombre, cantidaddisponible: cantidad, unidadmedida: unidad });
+      const ruta = eraEdicion ? '/materiales/' + editandoId : '/materiales';
+
+      $('guardar').disabled = true;
+      try {
+        const r = await api(ruta, { method: eraEdicion ? 'PUT' : 'POST', body: cuerpo });
+        if (r && r.ok) {
+          cerrarPanel();
+          await cargar();
+          aviso(eraEdicion ? 'Material actualizado.' : 'Material agregado.', 'ok');
+        } else if (r) {
+          mensajePanel(r.datos.mensaje || 'No se pudo guardar', 'mal');
+        }
+      } catch (e) {
+        mensajePanel('No se pudo conectar con el servidor', 'mal');
+      } finally {
+        $('guardar').disabled = false;
+      }
+    });
+
+    // ---- Eliminar (solo admin) ----
+    async function eliminar(m) {
+      if (!confirm('¿Eliminar "' + m.nombre + '"? Esta acción no se puede deshacer.')) return;
+      try {
+        const r = await api('/materiales/' + m.idmaterial, { method: 'DELETE' });
+        if (!r) return;
+        if (r.ok) {
+          await cargar();
+          aviso('Material eliminado.', 'ok');
+        } else {
+          aviso(r.datos.mensaje || 'No se pudo eliminar', 'mal');
+        }
+      } catch (e) {
+        aviso('No se pudo conectar con el servidor', 'mal');
+      }
+    }
+
+    cargar();
+  </script>
+</body>
+</html>

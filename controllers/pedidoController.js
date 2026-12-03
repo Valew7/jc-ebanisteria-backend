@@ -179,6 +179,7 @@ exports.deletePedido = async (req, res) => {
     );
 
     // 2. Borrar lo asociado y luego el pedido
+    await client.query('DELETE FROM foto_pedido WHERE idpedido = $1', [req.params.id]);
     await client.query('DELETE FROM historial_estado WHERE idpedido = $1', [req.params.id]);
     await client.query('DELETE FROM material_usado WHERE idpedido = $1', [req.params.id]);
     await client.query('DELETE FROM cotizacion WHERE idpedido = $1', [req.params.id]);

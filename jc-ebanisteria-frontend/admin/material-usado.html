@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Material usado | JC Ebanistería y Metal</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Instrument+Serif:ital@1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/estilos.css">
+  <link rel="stylesheet" href="../css/panel.css">
+  <style>
+    .dos-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; align-items: start; }
+    .tarjeta-form { background: var(--blanco); border-radius: var(--radio); padding: 24px; }
+    .tarjeta-form h2 { margin: 0 0 4px; font-size: 20px; font-weight: 500; }
+    .tarjeta-form label { display: block; font-size: 13px; margin: 16px 0 6px; }
+    .tarjeta-form select, .tarjeta-form input {
+      width: 100%; padding: 10px 12px; border: 1px solid var(--borde);
+      border-radius: 8px; font: inherit; background: var(--blanco);
+    }
+    .tarjeta-form .boton { margin-top: 20px; }
+    .etiqueta.normal { background: #d6e6d0; color: #2f5a27; }
+    .etiqueta.bajo { background: #f6d5d5; color: #8a1f1f; }
+  </style>
+</head>
+<body>
+  <header class="barra">
+    <div class="logo">
+      <div class="logo-circulo" aria-hidden="true">JC</div>
+      <div class="logo-texto">JC<br>Ebanistería y Metal</div>
+    </div>
+    <div class="barra-usuario">
+      <a class="boton-sec" href="pedidos.html">Pedidos</a>
+      <a class="boton-sec" href="clientes.html">Clientes</a>
+      <a class="boton-sec" href="inventario.html">Inventario</a>
+      <span id="nombre-usuario"></span>
+      <button id="salir" class="boton-sec" type="button">Cerrar sesión</button>
+    </div>
+  </header>
+
+  <main class="contenido">
+    <div class="encabezado">
+      <h1>Material usado en pedidos</h1>
+    </div>
+
+    <p id="aviso" class="mensaje-panel" role="status"></p>
+
+    <div class="dos-col">
+      <section class="tarjeta-form">
+        <h2>Registrar material usado</h2>
+        <form id="form" novalidate>
+          <label for="pedido">Pedido</label>
+          <select id="pedido"></select>
+
+          <label for="material">Material</label>
+          <select id="material"></select>
+
+          <label for="cantidad" id="lbl-cantidad">Cantidad usada</label>
+          <input id="cantidad" type="number" min="0.01" step="0.01" inputmode="decimal">
+
+          <button id="registrar" class="boton" type="submit">Registrar</button>
+        </form>
+      </section>
+
+      <div class="tabla-caja">
+        <table>
+          <thead>
+            <tr><th>Material</th><th>Disponible</th><th>Estado</th></tr>
+          </thead>
+          <tbody id="lista"></tbody>
+        </table>
+        <p id="vacio" class="vacio" hidden>No hay materiales para mostrar.</p>
+      </div>
+    </div>
+  </main>
+
+  <script src="../js/config.js"></script>
+  <script src="../js/api.js"></script>
+  <script>
+    // Por debajo de este número, el material se marca como "Bajo"
+    const STOCK_BAJO = 5;
+
+    // ---- Sesión ----
+    if (!sessionStorage.getItem('token')) window.location.href = 'login.html';
+    const sesion = JSON.parse(sessionStorage.getItem('usuario') || '{}');
+    const $ = (id) => document.getElementById(id);
+    $('nombre-usuario').textContent = (sesion.nombre || '') + ' · ' + (sesion.rol || '');
+    $('salir').addEventListener('click', () => {
+      sessionStorage.clear();
+      window.location.href = 'login.html';
+    });
+
+    // ---- Datos ----
+    let materiales = [];
+    const numero = (n) => Number(n).toLocaleString('es-CO', { maximumFractionDigits: 2 });
+    const unidadDe = (m) => m.unidadmedida || '';
+
+    function aviso(texto, tipo) {
+      $('aviso').textContent = texto;
+      $('aviso').className = 'mensaje-panel ' + (tipo || '');
+    }
+
+    function opcion(valor, texto) {
+      const o = document.createElement('option');
+      o.value = valor;
+      o.textContent = texto;
+      return o;
+    }
+
+    function llenarMateriales() {
+      const elegido = $('material').value;
+      $('material').replaceChildren();
+      materiales.forEach((m) => {
+        $('material').appendChild(opcion(m.idmaterial, m.nombre + ' (' + numero(m.cantidaddisponible) + ' ' + unidadDe(m) + ')'));
+      });
+      if (elegido) $('material').value = elegido;
+    }
+
+    function celda(fila, contenido) {
+      const td = document.createElement('td');
+      if (contenido instanceof Node) td.appendChild(contenido);
+      else td.textContent = contenido;
+      fila.appendChild(td);
+    }
+
+    function pintarStock() {
+      const cuerpo = $('lista');
+      cuerpo.replaceChildren();
+      materiales
+        .slice()
+        .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'))
+        .forEach((m) => {
+          const bajo = Number(m.cantidaddisponible) < STOCK_BAJO;
+          const e = document.createElement('span');
+          e.className = 'etiqueta ' + (bajo ? 'bajo' : 'normal');
+          e.textContent = bajo ? 'Bajo' : 'Normal';
+
+          const fila = document.createElement('tr');
+          celda(fila, m.nombre);
+          celda(fila, numero(m.cantidaddisponible) + ' ' + unidadDe(m));
+          celda(fila, e);
+          cuerpo.appendChild(fila);
+        });
+      $('vacio').hidden = materiales.length > 0;
+    }
+
+    async function cargarMateriales() {
+      const r = await api('/materiales');
+      if (!r) return; // token vencido: api() ya llevó al login
+      materiales = r.ok ? r.datos : [];
+      llenarMateriales();
+      pintarStock();
+    }
+
+    async function inicio() {
+      const [p, c] = await Promise.all([api('/pedidos'), api('/clientes')]);
+      if (!p) return;
+      const nombres = {};
+      if (c && c.ok) c.datos.forEach((x) => { nombres[x.idcliente] = x.nombre; });
+      if (p.ok) {
+        p.datos.forEach((x) => {
+          $('pedido').appendChild(opcion(x.idpedido, 'N.º ' + x.idpedido + ' · ' + (nombres[x.idcliente] || 'Cliente #' + x.idcliente) + ' · ' + x.estado));
+        });
+      }
+      await cargarMateriales();
+    }
+
+    // ---- Registrar ----
+    $('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      aviso('');
+
+      const idpedido = Number($('pedido').value);
+      const idmaterial = Number($('material').value);
+      const cantidad = Number($('cantidad').value);
+      const m = materiales.find((x) => x.idmaterial === idmaterial);
+
+      if (!idpedido || !m) {
+        aviso('Elige un pedido y un material.', 'mal');
+        return;
+      }
+      if (!(cantidad > 0)) {
+        aviso('Escribe una cantidad mayor que cero.', 'mal');
+        return;
+      }
+
+      const antes = Number(m.cantidaddisponible);
+      if (cantidad > antes) {
+        aviso('Stock insuficiente: hay ' + numero(antes) + ' ' + unidadDe(m) + ' de "' + m.nombre + '" y pides ' + numero(cantidad) + '.', 'mal');
+        return;
+      }
+
+      $('registrar').disabled = true;
+      try {
+        const r = await api('/materialusado', {
+          method: 'POST',
+          body: JSON.stringify({ idpedido, idmaterial, cantidadusada: cantidad })
+        });
+        if (!r) return;
+        if (r.ok) {
+          await cargarMateriales();
+          const despues = materiales.find((x) => x.idmaterial === idmaterial);
+          aviso('Registrado. Stock de "' + m.nombre + '": ' + numero(antes) + ' → ' + numero(despues.cantidaddisponible) + ' ' + unidadDe(m) + '.', 'ok');
+          $('cantidad').value = '';
+        } else {
+          aviso(r.datos.mensaje || 'No se pudo registrar el material.', 'mal');
+        }
+      } catch (err) {
+        aviso('No se pudo conectar con el servidor.', 'mal');
+      } finally {
+        $('registrar').disabled = false;
+      }
+    });
+
+    inicio();
+  </script>
+</body>
+</html>

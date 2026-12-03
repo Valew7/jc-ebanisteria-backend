@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Fotos de avance | JC Ebanistería y Metal</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Instrument+Serif:ital@1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/estilos.css">
+  <link rel="stylesheet" href="../css/panel.css">
+  <style>
+    .dos-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; align-items: start; }
+    .tarjeta-form { background: var(--blanco); border-radius: var(--radio); padding: 24px; }
+    .tarjeta-form h2 { margin: 0 0 4px; font-size: 20px; font-weight: 500; }
+    .tarjeta-form label { display: block; font-size: 13px; margin: 16px 0 6px; }
+    .tarjeta-form select, .tarjeta-form input[type="text"], .tarjeta-form input[type="file"] {
+      width: 100%; padding: 10px 12px; border: 1px solid var(--borde);
+      border-radius: 8px; font: inherit; background: var(--blanco);
+    }
+    .tarjeta-form .boton { margin-top: 20px; }
+    .galeria-fotos { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+    .foto-item { background: var(--blanco); border-radius: var(--radio); overflow: hidden; }
+    .foto-item img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+    .foto-item p { margin: 0; padding: 10px 12px; font-size: 13px; }
+    .foto-item small { display: block; color: #6b5d52; }
+  </style>
+</head>
+<body>
+  <header class="barra">
+    <div class="logo">
+      <div class="logo-circulo" aria-hidden="true">JC</div>
+      <div class="logo-texto">JC<br>Ebanistería y Metal</div>
+    </div>
+    <div class="barra-usuario">
+      <a class="boton-sec" href="pedidos.html">Pedidos</a>
+      <a class="boton-sec" href="clientes.html">Clientes</a>
+      <a class="boton-sec" href="inventario.html">Inventario</a>
+      <span id="nombre-usuario"></span>
+      <button id="salir" class="boton-sec" type="button">Cerrar sesión</button>
+    </div>
+  </header>
+
+  <main class="contenido">
+    <div class="encabezado">
+      <h1>Fotos de avance</h1>
+    </div>
+
+    <p id="aviso" class="mensaje-panel" role="status"></p>
+
+    <div class="dos-col">
+      <section class="tarjeta-form">
+        <h2>Subir una foto</h2>
+        <form id="form" novalidate>
+          <label for="pedido">Pedido</label>
+          <select id="pedido"></select>
+
+          <label for="foto">Foto (JPG, PNG o WEBP)</label>
+          <input id="foto" type="file" accept="image/jpeg,image/png,image/webp">
+
+          <label for="descripcion">Descripción (opcional)</label>
+          <input id="descripcion" type="text" maxlength="200" placeholder="Ej: Ya está lijado, falta barniz">
+          <p class="aviso">El cliente verá esta foto y su descripción.</p>
+
+          <button id="subir" class="boton" type="submit">Subir foto</button>
+        </form>
+      </section>
+
+      <section class="tarjeta-form">
+        <h2>Fotos de este pedido</h2>
+        <div id="galeria" class="galeria-fotos"></div>
+        <p id="sin-fotos" class="vacio" hidden>Este pedido todavía no tiene fotos.</p>
+      </section>
+    </div>
+  </main>
+
+  <script src="../js/config.js"></script>
+  <script src="../js/api.js"></script>
+  <script>
+    const LADO_MAXIMO = 1600;
+
+    if (!sessionStorage.getItem('token')) window.location.href = 'login.html';
+    const sesion = JSON.parse(sessionStorage.getItem('usuario') || '{}');
+    const $ = (id) => document.getElementById(id);
+    $('nombre-usuario').textContent = (sesion.nombre || '') + ' · ' + (sesion.rol || '');
+    $('salir').addEventListener('click', () => {
+      sessionStorage.clear();
+      window.location.href = 'login.html';
+    });
+
+    function aviso(texto, tipo) {
+      $('aviso').textContent = texto;
+      $('aviso').className = 'mensaje-panel ' + (tipo || '');
+    }
+
+    // ---- Reducir la foto ----
+    async function reducir(archivo) {
+      const imagen = await createImageBitmap(archivo, { imageOrientation: 'from-image' });
+      const escala = Math.min(1, LADO_MAXIMO / Math.max(imagen.width, imagen.height));
+      const lienzo = document.createElement('canvas');
+      lienzo.width = Math.round(imagen.width * escala);
+      lienzo.height = Math.round(imagen.height * escala);
+
+      const ctx = lienzo.getContext('2d');
+      ctx.fillStyle = '#ffffff'; // fondo blanco por si la imagen es PNG con transparencia
+      ctx.fillRect(0, 0, lienzo.width, lienzo.height);
+      ctx.drawImage(imagen, 0, 0, lienzo.width, lienzo.height);
+
+      return new Promise((ok, mal) => {
+        lienzo.toBlob((blob) => (blob ? ok(blob) : mal(new Error('sin imagen'))), 'image/jpeg', 0.82);
+      });
+    }
+
+    // ---- Fotos del pedido elegido ----
+    async function cargarFotos() {
+      const id = $('pedido').value;
+      if (!id) return;
+      const r = await api('/pedidos/' + id + '/fotos');
+      if (!r) return; // token vencido: api() ya llevó al login
+      const lista = r.ok ? r.datos : [];
+
+      const galeria = $('galeria');
+      galeria.replaceChildren();
+      lista.forEach((f) => {
+        const imagen = document.createElement('img');
+        imagen.src = API_URL + '/fotos/' + f.archivo;
+        imagen.alt = f.descripcion || 'Foto de avance del pedido N.º ' + id;
+        imagen.loading = 'lazy';
+
+        const texto = document.createElement('p');
+        texto.textContent = f.descripcion || 'Sin descripción';
+        const fecha = document.createElement('small');
+        fecha.textContent = new Date(f.fecha).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' });
+        texto.appendChild(fecha);
+
+        const item = document.createElement('div');
+        item.className = 'foto-item';
+        item.appendChild(imagen);
+        item.appendChild(texto);
+        galeria.appendChild(item);
+      });
+      $('sin-fotos').hidden = lista.length > 0;
+    }
+
+    async function inicio() {
+      const [p, c] = await Promise.all([api('/pedidos'), api('/clientes')]);
+      if (!p) return;
+      const nombres = {};
+      if (c && c.ok) c.datos.forEach((x) => { nombres[x.idcliente] = x.nombre; });
+      if (p.ok) {
+        p.datos.sort((a, b) => b.idpedido - a.idpedido).forEach((x) => {
+          const o = document.createElement('option');
+          o.value = x.idpedido;
+          o.textContent = 'N.º ' + x.idpedido + ' · ' + (nombres[x.idcliente] || 'Cliente #' + x.idcliente) + ' · ' + x.estado;
+          $('pedido').appendChild(o);
+        });
+      }
+      cargarFotos();
+    }
+
+    $('pedido').addEventListener('change', () => { aviso(''); cargarFotos(); });
+
+    // ---- Subir ----
+    $('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      aviso('');
+
+      const idpedido = $('pedido').value;
+      const archivo = $('foto').files[0];
+      if (!idpedido) { aviso('Elige un pedido.', 'mal'); return; }
+      if (!archivo) { aviso('Elige una foto.', 'mal'); return; }
+
+      $('subir').disabled = true;
+      try {
+        const imagen = await reducir(archivo);
+        const datos = new FormData();
+        datos.append('foto', imagen, 'foto.jpg');
+        datos.append('descripcion', $('descripcion').value.trim());
+
+        const r = await api('/pedidos/' + idpedido + '/fotos', { method: 'POST', body: datos });
+        if (!r) return;
+        if (r.ok) {
+          $('foto').value = '';
+          $('descripcion').value = '';
+          aviso('Foto subida. El cliente ya puede verla en su seguimiento.', 'ok');
+          await cargarFotos();
+        } else if (r.status === 413) {
+          aviso('La foto es demasiado pesada.', 'mal');
+        } else {
+          aviso(r.datos.mensaje || 'No se pudo subir la foto.', 'mal');
+        }
+      } catch (err) {
+        aviso('No se pudo leer la imagen o conectar con el servidor.', 'mal');
+      } finally {
+        $('subir').disabled = false;
+      }
+    });
+
+    inicio();
+  </script>
+</body>
+</html>

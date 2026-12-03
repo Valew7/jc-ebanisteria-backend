@@ -37,12 +37,18 @@ exports.getSeguimiento = async (req, res) => {
       [idpedido]
     );
 
-    // Lista blanca: solo estos campos salen al público (sin idpedido ni precios)
+// agregue esto para poder subir las fotos de seguimiento desde la app web sin login, y que se puedan ver desde el seguimiento público
+    const fotos = await pool.query(
+      'SELECT archivo, descripcion, fecha FROM foto_pedido WHERE idpedido = $1 ORDER BY fecha',
+      [idpedido]
+    );
+
     res.json({
       estado,
       fechapedido,
       productos: productos.rows,
-      historial: historial.rows
+      historial: historial.rows,
+      fotos: fotos.rows
     });
   } catch (error) {
     res.status(500).json({ mensaje: 'Error al consultar el seguimiento' });

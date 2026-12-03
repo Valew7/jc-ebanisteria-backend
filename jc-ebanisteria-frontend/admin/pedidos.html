@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="es">
+    
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -18,12 +19,18 @@
       <div class="logo-circulo" aria-hidden="true">JC</div>
       <div class="logo-texto">JC<br>Ebanistería y Metal</div>
     </div>
-    <div class="barra-usuario">
+       <div class="barra-usuario">
+      <a class="boton-sec" href="clientes.html">Clientes</a>
+      <a class="boton-sec" href="inventario.html">Inventario</a>
+      <a class="boton-sec" href="material-usado.html">Material usado</a>
+      <a class="boton-sec" href="cotizaciones.html">Cotizaciones</a>
+      <a class="boton-sec" href="fotos.html">Fotos</a>
       <span id="nombre-usuario"></span>
       <button id="salir" class="boton-sec" type="button">Cerrar sesión</button>
     </div>
   </header>
-// Estados de los pedidos: cotizado, en proceso, terminado, entregado
+  
+  
   <main class="contenido">
     <div class="encabezado">
       <h1>Pedidos del taller</h1>
@@ -74,6 +81,7 @@
     <div class="panel-acciones">
       <button id="guardar" class="boton" type="button">Guardar</button>
       <button id="copiar" class="boton-sec" type="button">Copiar enlace de seguimiento</button>
+      <button id="whatsapp" class="boton-sec" type="button">Enviar por WhatsApp</button>
     </div>
     <p id="mensaje-panel" class="mensaje-panel" role="status"></p>
   </aside>
@@ -93,8 +101,9 @@
     // ---- Datos ----
     let pedidos = [];
     let clientes = {};
+let telefonos = {};
     let actual = null; // pedido abierto en el panel
-    
+
 //constante para formatear la fecha de los pedidos
     const $ = (id) => document.getElementById(id);
     const claseEstado = (e) => e.replace(' ', '-');
@@ -142,7 +151,7 @@
       const [p, c] = await Promise.all([api('/pedidos'), api('/clientes')]);
       if (!p) return; // el token venció y api() ya redirigió al login
       pedidos = p.ok ? p.datos : [];
-      if (c && c.ok) c.datos.forEach((x) => { clientes[x.idcliente] = x.nombre; });
+      if (c && c.ok) c.datos.forEach((x) => { clientes[x.idcliente] = x.nombre; telefonos[x.idcliente] = x.telefono; });
       pintarTabla();
     }
 
@@ -224,7 +233,27 @@
         mensaje('No se pudo copiar. Enlace: ' + enlace, 'mal');
       }
     });
+$('whatsapp').addEventListener('click', () => {
+  if (!actual) return;
 
+  // Deja solo los dígitos; si son 10 (celular de Colombia), agrega el 57
+  let numero = String(telefonos[actual.idcliente] || '').replace(/\D/g, '');
+  if (!numero) {
+    mensaje('Este cliente no tiene teléfono registrado.', 'mal');
+    return;
+  }
+  if (numero.length === 10) numero = '57' + numero;
+
+  // Estado más reciente (incluye el que acabas de guardar)
+  const p = pedidos.find((x) => x.idpedido === actual.idpedido);
+  const estado = p ? p.estado : actual.estado;
+
+  const enlace = new URL('../seguimiento.html?c=' + actual.codigoseguimiento, window.location.href).href;
+  const texto = 'Hola ' + nombreCliente(actual.idcliente) + ', tu pedido está en estado "' + estado +
+    '". Puedes ver el avance aquí: ' + enlace;
+
+  window.open('https://wa.me/' + numero + '?text=' + encodeURIComponent(texto), '_blank', 'noopener');
+});
     cargar();
   </script>
 </body>

@@ -11,6 +11,8 @@ const usuarioRoutes = require('./routes/usuarioRoutes');
 const productoServicioRoutes = require('./routes/productoServicioRoutes');
 const materialRoutes = require('./routes/materialRoutes');
 const pedidoRoutes = require('./routes/pedidoRoutes');
+const fotoRoutes = require('./routes/fotoRoutes');
+const { CARPETA_FOTOS } = require('./controllers/fotoController');
 
 // Sin clave secreta no se pueden firmar tokens: mejor no arrancar
 if (!process.env.JWT_SECRET) {
@@ -24,6 +26,12 @@ app.use(helmet());
 const origenes = (process.env.CORS_ORIGIN || 'http://localhost:5500,http://127.0.0.1:5500').split(',');
 app.use(cors({ origin: origenes }));
 app.use(express.json());
+
+// aqui lo que sirve las fotos de pedidos, que están fuera del código, en la carpeta uploads o la que se defina en FOTOS_DIR
+app.use('/api/fotos', express.static(CARPETA_FOTOS, {
+  setHeaders: (res) => res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
+}));
+app.use('/api/pedidos/:id/fotos', verificarToken, fotoRoutes);
 
 // Rutas protegidas: requieren token (admin u operario)
 app.use('/api/clientes', verificarToken, clienteRoutes);

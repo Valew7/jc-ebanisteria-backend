@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Cotizaciones | JC Ebanistería y Metal</title>
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Instrument+Serif:ital@1&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/estilos.css">
+  <link rel="stylesheet" href="../css/panel.css">
+  <style>
+    .panel select, .panel input {
+      width: 100%; padding: 10px 12px; border: 1px solid var(--borde);
+      border-radius: 8px; font: inherit; background: var(--blanco);
+    }
+    .nota-panel { font-size: 13px; color: #6b5d52; margin: 8px 0 0; }
+    .etiqueta.vigente { background: #d6e6d0; color: #2f5a27; }
+    .etiqueta.vencida { background: #f6d5d5; color: #8a1f1f; }
+  </style>
+</head>
+<body>
+  <header class="barra">
+    <div class="logo">
+      <div class="logo-circulo" aria-hidden="true">JC</div>
+      <div class="logo-texto">JC<br>Ebanistería y Metal</div>
+    </div>
+    <div class="barra-usuario">
+      <a class="boton-sec" href="pedidos.html">Pedidos</a>
+      <a class="boton-sec" href="clientes.html">Clientes</a>
+      <a class="boton-sec" href="inventario.html">Inventario</a>
+      <a class="boton-sec" href="material-usado.html">Material usado</a>
+      <span id="nombre-usuario"></span>
+      <button id="salir" class="boton-sec" type="button">Cerrar sesión</button>
+    </div>
+  </header>
+
+  <main class="contenido">
+    <div class="encabezado">
+      <h1>Cotizaciones del taller</h1>
+      <button id="nueva" class="boton" type="button">+ Nueva cotización</button>
+    </div>
+
+    <p id="aviso" class="mensaje-panel" role="status"></p>
+
+    <div class="tabla-caja">
+      <table>
+        <thead>
+          <tr><th>N.º</th><th>Pedido</th><th>Valor total</th><th>Válida hasta</th><th>Estado</th><th>Acciones</th></tr>
+        </thead>
+        <tbody id="lista"></tbody>
+      </table>
+      <p id="vacio" class="vacio" hidden>Todavía no hay cotizaciones.</p>
+    </div>
+  </main>
+
+  <div id="velo" class="velo" hidden></div>
+  <aside id="panel" class="panel" hidden aria-label="Cotización">
+    <button id="cerrar" class="cerrar" type="button" aria-label="Cerrar">&times;</button>
+    <h2 id="panel-titulo"></h2>
+
+    <div id="bloque-pedido">
+      <label for="f-pedido">Pedido</label>
+      <select id="f-pedido"></select>
+      <p class="nota-panel">El valor total se calcula con los productos del pedido.</p>
+    </div>
+    <p id="info-cotizacion" class="nota-panel" hidden></p>
+
+    <label for="f-fecha">Válida hasta</label>
+    <input id="f-fecha" type="date">
+
+    <div class="panel-acciones">
+      <button id="guardar" class="boton" type="button">Guardar</button>
+    </div>
+    <p id="mensaje-panel" class="mensaje-panel" role="status"></p>
+  </aside>
+
+  <script src="../js/config.js"></script>
+  <script src="../js/api.js"></script>
+  <script>
+    // ---- Sesión ----
+    if (!sessionStorage.getItem('token')) window.location.href = 'login.html';
+    const sesion = JSON.parse(sessionStorage.getItem('usuario') || '{}');
+    const $ = (id) => document.getElementById(id);
+    $('nombre-usuario').textContent = (sesion.nombre || '') + ' · ' + (sesion.rol || '');
+    $('salir').addEventListener('click', () => {
+      sessionStorage.clear();
+      window.location.href = 'login.html';
+    });
+
+    // ---- Utilidades de fechas (se usa el texto aaaa-mm-dd, sin desfases de zona horaria) ----
+    const pesos = new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 });
+    function hoyTexto(dias) {
+      const d = new Date();
+      d.setDate(d.getDate() + (dias || 0));
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    const soloFecha = (f) => String(f).slice(0, 10);
+    function verFecha(f) {
+      const [a, m, d] = soloFecha(f).split('-');
+      return d + '/' + m + '/' + a;
+    }
+
+    // ---- Datos ----
+    let cotizaciones = [];
+    let pedidos = {};   // idpedido -> pedido
+    let clientes = {};  // idcliente -> nombre
+    let editandoId = null; // null = cotización nueva
+
+    function aviso(texto, tipo) {
+      $('aviso').textContent = texto;
+      $('aviso').className = 'mensaje-panel ' + (tipo || '');
+    }
+    function mensajePanel(texto, tipo) {
+      $('mensaje-panel').textContent = texto;
+      $('mensaje-panel').className = 'mensaje-panel ' + (tipo || '');
+    }
+    const nombreDePedido = (id) => {
+      const p = pedidos[id];
+      return 'N.º ' + id + (p ? ' · ' + (clientes[p.idcliente] || 'Cliente #' + p.idcliente) : '');
+    };
+
+    function celda(fila, contenido) {
+      const td = document.createElement('td');
+      if (contenido instanceof Node) td.appendChild(contenido);
+      else td.textContent = contenido;
+      fila.appendChild(td);
+    }
+
+    function pintar() {
+      const cuerpo = $('lista');
+      cuerpo.replaceChildren();
+      const hoy = hoyTexto(0);
+
+      cotizaciones
+        .slice()
+        .sort((a, b) => b.idcotizacion - a.idcotizacion)
+        .forEach((c) => {
+          const vigente = soloFecha(c.fechavalidez) >= hoy;
+          const e = document.createElement('span');
+          e.className = 'etiqueta ' + (vigente ? 'vigente' : 'vencida');
+          e.textContent = vigente ? 'Vigente' : 'Vencida';
+
+          const boton = document.createElement('button');
+          boton.type = 'button';
+          boton.className = 'boton-sec';
+          boton.textContent = 'Cambiar vigencia';
+          boton.addEventListener('click', () => abrirVigencia(c));
+
+          const fila = document.createElement('tr');
+          celda(fila, String(c.idcotizacion));
+          celda(fila, nombreDePedido(c.idpedido));
+          celda(fila, pesos.format(Number(c.valortotal)));
+          celda(fila, verFecha(c.fechavalidez));
+          celda(fila, e);
+          celda(fila, boton);
+          cuerpo.appendChild(fila);
+        });
+      $('vacio').hidden = cotizaciones.length > 0;
+    }
+
+    async function cargar() {
+      const [q, p, c] = await Promise.all([api('/cotizaciones'), api('/pedidos'), api('/clientes')]);
+      if (!q) return; // token vencido: api() ya llevó al login
+      cotizaciones = q.ok ? q.datos.cotizaciones : [];
+      pedidos = {};
+      if (p && p.ok) p.datos.forEach((x) => { pedidos[x.idpedido] = x; });
+      clientes = {};
+      if (c && c.ok) c.datos.forEach((x) => { clientes[x.idcliente] = x.nombre; });
+      pintar();
+    }
+
+    // ---- Panel ----
+    function abrirPanel() {
+      mensajePanel('');
+      $('f-fecha').min = hoyTexto(0);
+      $('velo').hidden = false;
+      $('panel').hidden = false;
+    }
+    function cerrarPanel() {
+      $('velo').hidden = true;
+      $('panel').hidden = true;
+    }
+
+    function abrirNueva() {
+      editandoId = null;
+      $('panel-titulo').textContent = 'Nueva cotización';
+      $('bloque-pedido').hidden = false;
+      $('info-cotizacion').hidden = true;
+      $('f-pedido').replaceChildren();
+      Object.values(pedidos).sort((a, b) => b.idpedido - a.idpedido).forEach((p) => {
+        const o = document.createElement('option');
+        o.value = p.idpedido;
+        o.textContent = nombreDePedido(p.idpedido) + ' · ' + p.estado;
+        $('f-pedido').appendChild(o);
+      });
+      $('f-fecha').value = hoyTexto(15); // por defecto, 15 días de vigencia
+      abrirPanel();
+    }
+
+    function abrirVigencia(c) {
+      editandoId = c.idcotizacion;
+      $('panel-titulo').textContent = 'Cambiar vigencia';
+      $('bloque-pedido').hidden = true;
+      $('info-cotizacion').hidden = false;
+      $('info-cotizacion').textContent = 'Cotización N.º ' + c.idcotizacion + ' · Pedido ' + nombreDePedido(c.idpedido);
+      $('f-fecha').value = soloFecha(c.fechavalidez);
+      abrirPanel();
+    }
+
+    $('nueva').addEventListener('click', abrirNueva);
+    $('cerrar').addEventListener('click', cerrarPanel);
+    $('velo').addEventListener('click', cerrarPanel);
+
+    $('guardar').addEventListener('click', async () => {
+      const fecha = $('f-fecha').value;
+      if (!fecha) {
+        mensajePanel('Elige la fecha hasta la que es válida.', 'mal');
+        return;
+      }
+      if (fecha < hoyTexto(0)) {
+        mensajePanel('La fecha no puede estar en el pasado.', 'mal');
+        return;
+      }
+
+      const eraEdicion = editandoId !== null;
+      let ruta, metodo, cuerpo;
+      if (eraEdicion) {
+        ruta = '/cotizaciones/' + editandoId + '/vigencia';
+        metodo = 'PUT';
+        cuerpo = { fechavalidez: fecha };
+      } else {
+        const idpedido = Number($('f-pedido').value);
+        if (!idpedido) {
+          mensajePanel('Elige un pedido.', 'mal');
+          return;
+        }
+        ruta = '/cotizaciones';
+        metodo = 'POST';
+        cuerpo = { idpedido, fechavalidez: fecha };
+      }
+
+      $('guardar').disabled = true;
+      try {
+        const r = await api(ruta, { method: metodo, body: JSON.stringify(cuerpo) });
+        if (!r) return;
+        if (r.ok) {
+          const c = r.datos.cotizacion;
+          cerrarPanel();
+          await cargar();
+          aviso(eraEdicion
+            ? 'Vigencia actualizada: la cotización N.º ' + c.idcotizacion + ' vence el ' + verFecha(c.fechavalidez) + '.'
+            : 'Cotización N.º ' + c.idcotizacion + ' creada por ' + pesos.format(Number(c.valortotal)) + ', válida hasta el ' + verFecha(c.fechavalidez) + '.', 'ok');
+        } else {
+          mensajePanel(r.datos.mensaje || 'No se pudo guardar', 'mal');
+        }
+      } catch (e) {
+        mensajePanel('No se pudo conectar con el servidor', 'mal');
+      } finally {
+        $('guardar').disabled = false;
+      }
+    });
+
+    cargar();
+  </script>
+</body>
+</html>
