@@ -141,7 +141,38 @@ h2 { font-size: clamp(30px, 4.2vw, 48px); }
   .rejilla { grid-template-columns: 1fr; }
 }
 
+/* Menú para tablet y celular */
+.menu-boton { display: none; }
+.menu-wa { display: none; }
 
+@media (max-width: 1000px) {
+  .cabecera { gap: 12px; }
+  .cabecera > .boton { margin-left: auto; }
+
+  .menu-boton {
+    display: grid; gap: 5px; place-content: center;
+    width: 44px; height: 44px; padding: 0;
+    border: 0; border-radius: 50%; background: var(--cafe); cursor: pointer;
+  }
+  .menu-boton span { display: block; width: 20px; height: 2px; background: #fff; transition: transform .2s, opacity .2s; }
+  .menu-boton[aria-expanded="true"] span:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+  .menu-boton[aria-expanded="true"] span:nth-child(2) { opacity: 0; }
+  .menu-boton[aria-expanded="true"] span:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+
+  .menu {
+    display: none; position: absolute; top: calc(100% + 8px); left: 16px; right: 16px;
+    flex-direction: column; gap: 0; padding: 8px;
+    background: var(--cafe); border-radius: 16px; font-size: 16px;
+  }
+  .menu.abierto { display: flex; }
+  .menu a { padding: 14px 16px; border-radius: 10px; color: #fff; opacity: 1; text-decoration: none; }
+  .menu a:hover, .menu a:focus-visible { background: rgba(255, 255, 255, .12); text-decoration: none; }
+}
+
+@media (max-width: 600px) {
+  .cabecera > .boton { display: none; } /* el botón de WhatsApp pasa al menú */
+  .menu .menu-wa { display: block; margin-top: 4px; background: var(--naranja); text-align: center; font-weight: 600; }
+}
 .grano {
   position: fixed; inset: 0; z-index: 60; pointer-events: none; opacity: .35; mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='300'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
