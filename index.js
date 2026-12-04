@@ -21,6 +21,7 @@ if (!process.env.JWT_SECRET) {
 }
 
 const app = express();
+app.set('trust proxy', 1); // añadido para que la ip del cliente sea la correcta si se usa un proxy inverso (nginx, etc.)
 
 app.use(helmet());
 const origenes = (process.env.CORS_ORIGIN || 'http://localhost:5500,http://127.0.0.1:5500').split(',');
